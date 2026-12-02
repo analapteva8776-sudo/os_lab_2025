@@ -19,6 +19,7 @@ struct FactorialArgs {
   uint64_t mod;
 };
 
+// Безопасное умножение по модулю (чтобы не было переполнения)
 uint64_t MultModulo(uint64_t a, uint64_t b, uint64_t mod) {
   uint64_t result = 0;
   a = a % mod;
@@ -28,21 +29,24 @@ uint64_t MultModulo(uint64_t a, uint64_t b, uint64_t mod) {
     a = (a * 2) % mod;
     b /= 2;
   }
-
   return result % mod;
 }
 
 uint64_t Factorial(const struct FactorialArgs *args) {
   uint64_t ans = 1;
-
-  // TODO: your code here
-
+  // Если диапазон пустой (begin > end), вернется 1 (нейтральный элемент умножения)
+  for (uint64_t i = args->begin; i <= args->end; ++i) {
+    ans = MultModulo(ans, i, args->mod);
+  }
   return ans;
 }
 
 void *ThreadFactorial(void *args) {
   struct FactorialArgs *fargs = (struct FactorialArgs *)args;
-  return (void *)(uint64_t *)Factorial(fargs);
+  // Выделяем память, чтобы безопасно вернуть результат потока
+  uint64_t *result = malloc(sizeof(uint64_t));
+  *result = Factorial(fargs);
+  return (void *)result;
 }
 
 int main(int argc, char **argv) {
@@ -67,11 +71,9 @@ int main(int argc, char **argv) {
       switch (option_index) {
       case 0:
         port = atoi(optarg);
-        // TODO: your code here
         break;
       case 1:
         tnum = atoi(optarg);
-        // TODO: your code here
         break;
       default:
         printf("Index %d is out of options\n", option_index);
@@ -157,14 +159,25 @@ int main(int argc, char **argv) {
       fprintf(stdout, "Receive: %llu %llu %llu\n", begin, end, mod);
 
       struct FactorialArgs args[tnum];
+      
+      // Распараллеливаем полученный кусок [begin, end] на tnum потоков
+      uint64_t total_elements = end - begin + 1;
+      uint64_t chunk_size = total_elements / tnum;
+      uint64_t remainder = total_elements % tnum;
+      uint64_t current_begin = begin;
+
       for (uint32_t i = 0; i < tnum; i++) {
-        // TODO: parallel somehow
-        args[i].begin = 1;
-        args[i].end = 1;
+        args[i].begin = current_begin;
+        // Распределяем остаток по первым потокам
+        uint64_t current_chunk = chunk_size + (i < remainder ? 1 : 0);
+        args[i].end = current_begin + current_chunk - 1;
         args[i].mod = mod;
 
-        if (pthread_create(&threads[i], NULL, ThreadFactorial,
-                           (void *)&args[i])) {
+        if (current_chunk == 0) args[i].end = args[i].begin - 1; // Пустой диапазон
+        
+        current_begin = args[i].end + 1;
+
+        if (pthread_create(&threads[i], NULL, ThreadFactorial, (void *)&args[i])) {
           printf("Error: pthread_create failed!\n");
           return 1;
         }
@@ -172,9 +185,10 @@ int main(int argc, char **argv) {
 
       uint64_t total = 1;
       for (uint32_t i = 0; i < tnum; i++) {
-        uint64_t result = 0;
+        uint64_t *result = NULL;
         pthread_join(threads[i], (void **)&result);
-        total = MultModulo(total, result, mod);
+        total = MultModulo(total, *result, mod);
+        free(result); // Не забываем чистить память!
       }
 
       printf("Total: %llu\n", total);
