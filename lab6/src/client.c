@@ -12,6 +12,8 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <pthread.h>
+#include <inttypes.h>
+#include "common.h"
 
 struct Server {
   char ip[255];
@@ -27,18 +29,6 @@ struct ClientTask {
   uint64_t result;
 };
 
-// Функция безопасного умножения по модулю (из серверного шаблона)
-uint64_t MultModulo(uint64_t a, uint64_t b, uint64_t mod) {
-  uint64_t result = 0;
-  a = a % mod;
-  while (b > 0) {
-    if (b % 2 == 1)
-      result = (result + a) % mod;
-    a = (a * 2) % mod;
-    b /= 2;
-  }
-  return result % mod;
-}
 
 bool ConvertStringToUI64(const char *str, uint64_t *val) {
   char *end = NULL;
@@ -166,7 +156,7 @@ int main(int argc, char **argv) {
   pthread_t threads[servers_num];
   struct ClientTask tasks[servers_num];
 
-  for (int i = 0; i < servers_num; i++) {
+  for (uint64_t i = 0; i < (uint64_t)servers_num; i++) {
     tasks[i].server = servers[i];
     tasks[i].mod = mod;
     tasks[i].begin = current_begin;
@@ -189,6 +179,6 @@ int main(int argc, char **argv) {
   }
 
   // 4. Выводим итог
-  printf("answer: %llu\n", final_result);
+  printf("answer: %" PRIu64 "\n", final_result);
   return 0;
 }
